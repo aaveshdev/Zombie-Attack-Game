@@ -1,0 +1,753 @@
+import ffi;
+import math;
+import mem;
+import struct; 
+import file;
+
+func to_rad(deg) { return deg * 0.0174533; }
+func fix_int(n) { if (n > 2147483647.0) { return n - 4294967296.0; } return n; }
+func my_atan(z) {
+    var is_neg = False; if (z < 0.0) { z = -z; is_neg = True; }
+    var inv = False; if (z > 1.0) { z = 1.0 / z; inv = True; }
+    var res = z / (1.0 + 0.28 * z * z);
+    if (inv) { res = 1.5707963 - res; }
+    if (is_neg) { res = -res; } return res;
+}
+func my_atan2(y, x) {
+    if (x == 0.0) {
+        if (y > 0.0) { return 1.5707963; }
+        if (y < 0.0) { return -1.5707963; } return 0.0;
+    }
+    var atan_val = my_atan(y / x);
+    if (x > 0.0) { return atan_val; }
+    if (y >= 0.0) { return atan_val + 3.1415926; }
+    return atan_val - 3.1415926;
+}
+
+var al = ffi.loadlib("allegro-5.2.dll");
+var gl = ffi.loadlib("opengl32.dll");
+var glu = ffi.loadlib("glu32.dll");
+var img = ffi.loadlib("allegro_image-5.2.dll");
+var font_addon = ffi.loadlib("allegro_font-5.2.dll"); 
+var ttf_addon = ffi.loadlib("allegro_ttf-5.2.dll");   
+
+var anim_time = 0.0;
+
+const ALLEGRO_OPENGL = 4;
+const ALLEGRO_FULLSCREEN_WINDOW = 512;
+const KEY_W=23; const KEY_S=19; const KEY_A=1; const KEY_D=4; const KEY_ESC=59;
+const MOUSE_1 = 1; const MOUSE_2 = 2; 
+
+ffi.def(al, "al_install_system", "bool", ["int", "pointer"]);
+ffi.def(al, "al_install_keyboard", "bool", []);
+ffi.def(al, "al_install_mouse", "bool", []);
+ffi.def(al, "al_create_timer", "pointer", ["double"]);
+ffi.def(al, "al_start_timer", "void", ["pointer"]);
+ffi.def(al, "al_set_new_display_flags", "void", ["int"]);
+ffi.def(al, "al_create_display", "pointer", ["int", "int"]);
+ffi.def(al, "al_create_event_queue", "pointer", []);
+ffi.def(al, "al_register_event_source", "void", ["pointer", "pointer"]);
+ffi.def(al, "al_get_keyboard_event_source", "pointer", []);
+ffi.def(al, "al_get_mouse_event_source", "pointer", []);
+ffi.def(al, "al_get_display_event_source", "pointer", ["pointer"]);
+ffi.def(al, "al_get_timer_event_source", "pointer", ["pointer"]);
+ffi.def(al, "al_wait_for_event", "void", ["pointer", "pointer"]);
+ffi.def(al, "al_flip_display", "void", []);
+ffi.def(al, "al_grab_mouse", "bool", ["pointer"]);
+ffi.def(al, "al_ungrab_mouse", "bool", []); 
+ffi.def(al, "al_show_mouse_cursor", "bool", ["pointer"]); 
+ffi.def(al, "al_hide_mouse_cursor", "bool", ["pointer"]);
+ffi.def(al, "al_set_mouse_xy", "bool", ["pointer", "int", "int"]);
+ffi.def(al, "al_get_next_event", "bool", ["pointer", "pointer"]);
+
+ffi.def(img, "al_init_image_addon", "bool", []);
+ffi.def(al, "al_load_bitmap", "pointer", ["string"]);
+ffi.def(al, "al_get_opengl_texture", "int", ["pointer"]);
+
+ffi.def(font_addon, "al_init_font_addon", "bool", []);
+ffi.def(ttf_addon, "al_init_ttf_addon", "bool", []);
+ffi.def(ttf_addon, "al_load_ttf_font", "pointer", ["string", "int", "int"]);
+ffi.def(font_addon, "al_create_builtin_font", "pointer", []);
+
+struct.def("ALLEGRO_COLOR", [["float", "r"], ["float", "g"], ["float", "b"], ["float", "a"]]);
+
+ffi.def(font_addon, "al_draw_text", "void", ["pointer", "ALLEGRO_COLOR", "float", "float", "int", "string"]);
+ffi.def(gl, "glNormal3f", "void", ["float", "float", "float"]);
+ffi.def(gl, "glPointSize", "void", ["float"]);
+ffi.def(gl, "glClearColor", "void", ["float", "float", "float", "float"]);
+ffi.def(gl, "glClear", "void", ["int"]);
+ffi.def(gl, "glEnable", "void", ["int"]);
+ffi.def(gl, "glDisable", "void", ["int"]);
+ffi.def(gl, "glLoadIdentity", "void", []);
+ffi.def(gl, "glMatrixMode", "void", ["int"]);
+ffi.def(gl, "glColor4f", "void", ["float", "float", "float", "float"]); 
+ffi.def(gl, "glColor3f", "void", ["float", "float", "float"]);
+ffi.def(gl, "glVertex3f", "void", ["float", "float", "float"]);
+ffi.def(gl, "glVertex2f", "void", ["float", "float"]); 
+ffi.def(gl, "glTexCoord2f", "void", ["float", "float"]); 
+ffi.def(gl, "glBindTexture", "void", ["int", "int"]); 
+ffi.def(gl, "glTexParameteri", "void", ["int", "int", "int"]);
+ffi.def(gl, "glBegin", "void", ["int"]);
+ffi.def(gl, "glEnd", "void", []);
+ffi.def(gl, "glPushMatrix", "void", []);
+ffi.def(gl, "glPopMatrix", "void", []);
+ffi.def(gl, "glTranslatef", "void", ["float", "float", "float"]);
+ffi.def(gl, "glScalef", "void", ["float", "float", "float"]);
+ffi.def(gl, "glRotatef", "void", ["float", "float", "float", "float"]);
+ffi.def(gl, "glOrtho", "void", ["double", "double", "double", "double", "double", "double"]); 
+
+ffi.def(glu, "gluNewQuadric", "pointer", []);
+ffi.def(glu, "gluCylinder", "void", ["pointer", "double", "double", "double", "int", "int"]);
+ffi.def(glu, "gluSphere", "void", ["pointer", "double", "int", "int"]);
+
+ffi.def(gl, "glShadeModel", "void", ["int"]);
+ffi.def(gl, "glBlendFunc", "void", ["int", "int"]);
+
+ffi.def(glu, "gluPerspective", "void", ["double", "double", "double", "double"]);
+ffi.def(glu, "gluLookAt", "void", ["double", "double", "double", "double", "double", "double", "double", "double", "double"]);
+
+ffi.call(al, "al_install_system", 84018944, 0); 
+ffi.call(al, "al_install_keyboard");
+ffi.call(al, "al_install_mouse");
+ffi.call(img, "al_init_image_addon");
+ffi.call(font_addon, "al_init_font_addon");
+ffi.call(ttf_addon, "al_init_ttf_addon");
+
+var timer = ffi.call(al, "al_create_timer", 1.0 / 60.0);
+ffi.call(al, "al_set_new_display_flags", ALLEGRO_OPENGL | ALLEGRO_FULLSCREEN_WINDOW);
+
+var screen_w = 1920.0; var screen_h = 1080.0;
+var display = ffi.call(al, "al_create_display", int(screen_w), int(screen_h));
+var queue = ffi.call(al, "al_create_event_queue");
+ffi.call(al, "al_set_mouse_xy", display, int(screen_w / 2), int(screen_h / 2));
+
+ffi.call(gl, "glShadeModel", 7425); 
+ffi.call(gl, "glEnable", 3042); 
+ffi.call(gl, "glBlendFunc", 770, 771); 
+
+ffi.call(al, "al_register_event_source", queue, ffi.call(al, "al_get_keyboard_event_source"));
+ffi.call(al, "al_register_event_source", queue, ffi.call(al, "al_get_mouse_event_source"));
+ffi.call(al, "al_register_event_source", queue, ffi.call(al, "al_get_timer_event_source", timer));
+ffi.call(al, "al_register_event_source", queue, ffi.call(al, "al_get_display_event_source", display));
+ffi.call(al, "al_start_timer", timer);
+
+var font_builtin = ffi.call(font_addon, "al_create_builtin_font");
+var font_large = ffi.call(ttf_addon, "al_load_ttf_font", "arial.ttf", 96, 0);
+var font_medium = ffi.call(ttf_addon, "al_load_ttf_font", "arial.ttf", 48, 0);
+var font_small = ffi.call(ttf_addon, "al_load_ttf_font", "arial.ttf", 24, 0);
+
+if (font_large == 0) { font_large = font_builtin; }
+if (font_medium == 0) { font_medium = font_builtin; }
+if (font_small == 0) { font_small = font_builtin; }
+
+var c_white = struct.create("ALLEGRO_COLOR"); struct.set(c_white, "r", 1.0); struct.set(c_white, "g", 1.0); struct.set(c_white, "b", 1.0); struct.set(c_white, "a", 1.0);
+var c_yellow = struct.create("ALLEGRO_COLOR"); struct.set(c_yellow, "r", 1.0); struct.set(c_yellow, "g", 1.0); struct.set(c_yellow, "b", 0.0); struct.set(c_yellow, "a", 1.0);
+var c_red = struct.create("ALLEGRO_COLOR"); struct.set(c_red, "r", 1.0); struct.set(c_red, "g", 0.2); struct.set(c_red, "b", 0.2); struct.set(c_red, "a", 1.0);
+
+
+func load_tex(path) {
+    var bmp = ffi.call(al, "al_load_bitmap", path); 
+    if (bmp == 0) { return 0; }
+    
+    var id = ffi.call(al, "al_get_opengl_texture", bmp);
+    ffi.call(gl, "glBindTexture", 3553, id);
+    ffi.call(gl, "glTexParameteri", 3553, 10242, 10497); 
+    ffi.call(gl, "glTexParameteri", 3553, 10243, 10497); 
+    ffi.call(gl, "glTexParameteri", 3553, 10240, 9729); 
+    ffi.call(gl, "glTexParameteri", 3553, 10241, 9729); 
+    return id;
+}
+
+var tex_floor = load_tex("floor.png");
+var tex_wall = load_tex("sand.png");
+
+var zombie_quad = ffi.call(glu, "gluNewQuadric");
+
+var buildings = list();
+buildings.push([-20.0, 0.0, 2.0, 8.0, 25.0]); 
+buildings.push([ 20.0, 0.0, 2.0, 8.0, 25.0]); 
+buildings.push([  0.0, 25.0, 20.0, 8.0, 2.0]); 
+buildings.push([  0.0,-25.0, 20.0, 8.0, 2.0]); 
+buildings.push([-12.0, -5.0, 10.0, 6.0, 2.0]); 
+buildings.push([ 12.0, -5.0, 10.0, 6.0, 2.0]); 
+buildings.push([  3.0, -2.0, 2.0, 2.0, 2.0]); 
+buildings.push([-14.0,-15.0, 3.0, 4.0, 3.0]); 
+buildings.push([-10.0,-15.0, 2.0, 2.0, 2.0]); 
+buildings.push([  0.0, 15.0, 4.0, 3.0, 2.0]); 
+
+var particles = list(); 
+var decals = list(); 
+var recoil_pos = 0.0; var recoil_rot = 0.0; var flash = 0.0;
+var current_weapon = 0; 
+var mouse1_held = False;
+var ak_cooldown = 0; 
+
+var game_state = 0; 
+var has_started = False; 
+var global_mouse_x = screen_w / 2; 
+var global_mouse_y = screen_h / 2;
+
+var player_hp = 100;
+var damage_flash_timer = 0;
+var score = 0;
+var wave = 1;
+var enemies = list();
+enemies.push([ 0.0, 0.0, 5.0, 100.0 ]); 
+enemies.push([-14.0, 0.0, -10.0, 100.0 ]); 
+enemies.push([ 15.0, 0.0, 10.0, 100.0 ]); 
+
+func draw_box_gradient(r, g, b, sx, sy, sz) {
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glScalef", sx, sy, sz); ffi.call(gl, "glBegin", 7); 
+    ffi.call(gl, "glColor3f", r, g, b); ffi.call(gl, "glVertex3f", -1, 1,  1); ffi.call(gl, "glVertex3f",  1, 1,  1); ffi.call(gl, "glVertex3f",  1, 1, -1); ffi.call(gl, "glVertex3f", -1, 1, -1);
+    ffi.call(gl, "glColor3f", r*0.6, g*0.6, b*0.6); ffi.call(gl, "glVertex3f", -1, -1, -1); ffi.call(gl, "glVertex3f",  1, -1, -1); ffi.call(gl, "glVertex3f",  1, -1,  1); ffi.call(gl, "glVertex3f", -1, -1,  1);
+    ffi.call(gl, "glColor3f", r*0.9, g*0.9, b*0.9); ffi.call(gl, "glVertex3f", -1,  1,  1); ffi.call(gl, "glVertex3f", -1, -1,  1); ffi.call(gl, "glVertex3f",  1, -1,  1); ffi.call(gl, "glVertex3f",  1,  1,  1);
+    ffi.call(gl, "glColor3f", r*0.8, g*0.8, b*0.8); ffi.call(gl, "glVertex3f",  1,  1, -1); ffi.call(gl, "glVertex3f",  1, -1, -1); ffi.call(gl, "glVertex3f", -1, -1, -1); ffi.call(gl, "glVertex3f", -1,  1, -1);
+    ffi.call(gl, "glColor3f", r*0.75, g*0.75, b*0.75); ffi.call(gl, "glVertex3f", -1,  1, -1); ffi.call(gl, "glVertex3f", -1, -1, -1); ffi.call(gl, "glVertex3f", -1, -1,  1); ffi.call(gl, "glVertex3f", -1,  1,  1);
+    ffi.call(gl, "glColor3f", r*0.75, g*0.75, b*0.75); ffi.call(gl, "glVertex3f",  1,  1,  1); ffi.call(gl, "glVertex3f",  1, -1,  1); ffi.call(gl, "glVertex3f",  1, -1, -1); ffi.call(gl, "glVertex3f",  1,  1, -1);
+    ffi.call(gl, "glEnd"); ffi.call(gl, "glPopMatrix");
+}
+
+func draw_procedural_zombie(time_val) {
+    var walk_speed = time_val * 0.15;
+    var leg_swing = math.sin(walk_speed) * 35.0; 
+    var arm_bob = math.cos(walk_speed) * 15.0; 
+    var head_bob = math.sin(walk_speed * 2.0) * 5.0; 
+
+    ffi.call(gl, "glDisable", 3553); 
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", -0.15, 0.9, 0.0); 
+    ffi.call(gl, "glRotatef", leg_swing, 1.0, 0.0, 0.0);
+    ffi.call(gl, "glRotatef", 90.0, 1.0, 0.0, 0.0); 
+    ffi.call(gl, "glColor3f", 0.15, 0.15, 0.2); 
+    ffi.call(glu, "gluCylinder", zombie_quad, 0.12, 0.08, 0.9, 12, 1);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.15, 0.9, 0.0);
+    ffi.call(gl, "glRotatef", -leg_swing, 1.0, 0.0, 0.0); 
+    ffi.call(gl, "glRotatef", 90.0, 1.0, 0.0, 0.0);
+    ffi.call(gl, "glColor3f", 0.15, 0.15, 0.2); 
+    ffi.call(glu, "gluCylinder", zombie_quad, 0.12, 0.08, 0.9, 12, 1);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.0, 1.3, 0.0);
+    ffi.call(gl, "glRotatef", arm_bob * 0.3, 0.0, 1.0, 0.0); 
+    draw_box_gradient(0.4, 0.3, 0.2, 0.25, 0.4, 0.15); 
+    
+    ffi.call(gl, "glTranslatef", 0.0, 0.1, 0.14);
+    draw_box_gradient(0.6, 0.1, 0.1, 0.1, 0.1, 0.02);
+    ffi.call(gl, "glPopMatrix");
+
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", -0.35, 1.6, 0.0);
+    ffi.call(gl, "glRotatef", -80.0 + arm_bob, 1.0, 0.0, 0.0); 
+    ffi.call(gl, "glRotatef", -10.0, 0.0, 1.0, 0.0); 
+    ffi.call(gl, "glColor3f", 0.35, 0.55, 0.25); 
+    ffi.call(glu, "gluCylinder", zombie_quad, 0.07, 0.05, 0.7, 10, 1);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.35, 1.6, 0.0); 
+    ffi.call(gl, "glRotatef", -80.0 - arm_bob, 1.0, 0.0, 0.0); 
+    ffi.call(gl, "glRotatef", 10.0, 0.0, 1.0, 0.0);
+    ffi.call(gl, "glColor3f", 0.35, 0.55, 0.25); 
+    ffi.call(glu, "gluCylinder", zombie_quad, 0.07, 0.05, 0.7, 10, 1);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.0, 1.8, 0.15); 
+    ffi.call(gl, "glRotatef", head_bob, 1.0, 0.0, 0.0); 
+    
+    ffi.call(gl, "glColor3f", 0.35, 0.55, 0.25); 
+    ffi.call(glu, "gluSphere", zombie_quad, 0.22, 16, 16);
+
+    ffi.call(gl, "glColor3f", 1.0, 0.1, 0.1);
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", -0.08, 0.05, 0.18);
+    ffi.call(glu, "gluSphere", zombie_quad, 0.03, 8, 8);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.08, 0.05, 0.18);
+    ffi.call(glu, "gluSphere", zombie_quad, 0.03, 8, 8);
+    ffi.call(gl, "glPopMatrix");
+    
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", 0.0, -0.1, 0.18);
+    draw_box_gradient(0.1, 0.0, 0.0, 0.08, 0.04, 0.02);
+    ffi.call(gl, "glPopMatrix");
+
+    ffi.call(gl, "glPopMatrix"); 
+
+    ffi.call(gl, "glEnable", 3553); 
+}
+
+func draw_enemy(x, y, z, player_x, player_z, time_val) {
+    ffi.call(gl, "glPushMatrix");
+    
+    var walk_speed = time_val * 0.15;
+    var waddle_angle = math.sin(walk_speed) * 5.0; 
+    var bob_height = math.abs(math.cos(walk_speed)) * 0.15; 
+
+    ffi.call(gl, "glTranslatef", x, y + bob_height, z);
+    
+    var dx = player_x - x; var dz = player_z - z;
+    ffi.call(gl, "glRotatef", my_atan2(dx, dz) * 57.2957, 0.0, 1.0, 0.0);
+    
+    ffi.call(gl, "glRotatef", waddle_angle, 0.0, 0.0, 1.0);
+    
+    draw_procedural_zombie(time_val);
+    
+    ffi.call(gl, "glPopMatrix");
+}
+
+func spawn_dust(x, y, z) {
+    var i = 0; while(i < 8) { 
+        var vx = (math.random() - 0.5) * 0.05;
+        var vy = (math.random() * 0.05) + 0.02; 
+        var vz = (math.random() - 0.5) * 0.05;
+        particles.push([x, y, z, vx, vy, vz, 1.0, 0.7, 0.65, 0.5]); 
+        i = i + 1;
+    }
+}
+
+func spawn_blood(x, y, z) {
+    var i = 0; while(i < 12) { 
+        var vx = (math.random() - 0.5) * 0.1;
+        var vy = (math.random() * 0.1) + 0.02; 
+        var vz = (math.random() - 0.5) * 0.1;
+        particles.push([x, y, z, vx, vy, vz, 1.0, 0.8, 0.1, 0.1]); 
+        i = i + 1;
+    }
+}
+
+func draw_and_update_particles() {
+    ffi.call(gl, "glDisable", 3553);
+    ffi.call(gl, "glPointSize", 4.0); 
+    ffi.call(gl, "glBegin", 0); 
+    
+    var i = 0; 
+    var active_particles = list();
+    
+    while(i < len(particles)) {
+        var p = particles[i];
+        p[0] = p[0] + p[3]; p[1] = p[1] + p[4]; p[2] = p[2] + p[5]; p[6] = p[6] - 0.08; 
+        if (p[6] > 0.0) {
+            ffi.call(gl, "glColor3f", p[7], p[8], p[9]); 
+            ffi.call(gl, "glVertex3f", p[0], p[1], p[2]);
+            active_particles.push(p);
+        }
+        i = i + 1;
+    }
+    ffi.call(gl, "glEnd");
+    ffi.call(gl, "glEnable", 3553);
+    particles = active_particles; 
+}
+
+func draw_round_hole(hx, hy, hz, nx, ny, nz) {
+    ffi.call(gl, "glPushMatrix");
+    ffi.call(gl, "glTranslatef", hx, hy, hz);
+    if (ny > 0.9) { } 
+    else if (nx > 0.9) { ffi.call(gl, "glRotatef", -90.0, 0.0, 0.0, 1.0); }
+    else if (nx < -0.9) { ffi.call(gl, "glRotatef", 90.0, 0.0, 0.0, 1.0); }
+    else if (nz > 0.9) { ffi.call(gl, "glRotatef", -90.0, 1.0, 0.0, 0.0); }
+    else if (nz < -0.9) { ffi.call(gl, "glRotatef", 90.0, 1.0, 0.0, 0.0); }
+    ffi.call(gl, "glBegin", 6); 
+    ffi.call(gl, "glColor3f", 0.05, 0.05, 0.05); 
+    ffi.call(gl, "glVertex3f", 0.0, 0.01, 0.0);
+    var i = 0; while(i <= 8) {
+        var a = i * 0.785;
+        ffi.call(gl, "glVertex3f", math.cos(a)*0.04, 0.01, math.sin(a)*0.04);
+        i = i + 1;
+    }
+    ffi.call(gl, "glEnd");
+    ffi.call(gl, "glPopMatrix");
+}
+
+func draw_deagle() {
+    ffi.call(gl, "glTranslatef", 0.35, -0.4, -0.8 + recoil_pos); 
+    ffi.call(gl, "glRotatef", recoil_rot * 2.0, 1.0, 0.0, 0.0); 
+    var slide_kick = flash * 0.035;
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.15, -0.3, 0.4); ffi.call(gl, "glRotatef", -15.0, 0.0, 1.0, 0.0); ffi.call(gl, "glRotatef", -15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.15, 0.25, 0.08, 0.08, 0.3); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.04, -0.15, 0.12); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.8, 0.6, 0.5, 0.03, 0.08, 0.08); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.15, 0.02); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.8, 0.6, 0.5, 0.045, 0.06, 0.02); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.04, -0.07, -0.02); draw_box_gradient(0.8, 0.6, 0.5, 0.01, 0.01, 0.04); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.16, 0.1); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.15, 0.15, 0.15, 0.035, 0.12, 0.06); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.29, 0.13); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.1, 0.1, 0.04, 0.01, 0.07); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.04, -0.05); draw_box_gradient(0.5, 0.5, 0.55, 0.035, 0.025, 0.18); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.02, -0.18); draw_box_gradient(0.5, 0.5, 0.55, 0.035, 0.02, 0.08); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.11, -0.05); draw_box_gradient(0.15, 0.15, 0.15, 0.03, 0.005, 0.06); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.075, -0.105); draw_box_gradient(0.15, 0.15, 0.15, 0.03, 0.035, 0.005); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.07, -0.03); draw_box_gradient(0.1, 0.1, 0.1, 0.01, 0.02, 0.01); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.0, slide_kick);
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.03, -0.05); draw_box_gradient(0.7, 0.7, 0.75, 0.04, 0.04, 0.23); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.085, -0.05); draw_box_gradient(0.65, 0.65, 0.7, 0.03, 0.015, 0.23); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.04, 0.03, 0.05); draw_box_gradient(0.1, 0.1, 0.1, 0.005, 0.02, 0.04); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.11, 0.15); draw_box_gradient(0.1, 0.1, 0.1, 0.02, 0.01, 0.015); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.11, -0.26); draw_box_gradient(0.1, 0.1, 0.1, 0.01, 0.01, 0.01); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.03, -0.281); draw_box_gradient(0.05, 0.05, 0.05, 0.025, 0.025, 0.01); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPopMatrix"); 
+    var hammer_rot = 0.0; if (flash > 0) { hammer_rot = 45.0; }
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.03, 0.2); ffi.call(gl, "glRotatef", hammer_rot, 1.0, 0.0, 0.0); draw_box_gradient(0.3, 0.3, 0.3, 0.015, 0.03, 0.01); ffi.call(gl, "glPopMatrix");
+    if (flash > 0) {
+        ffi.call(gl, "glBlendFunc", 770, 1); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.03, -0.4); 
+        var scale = 0.2 + (flash * 0.15); ffi.call(gl, "glScalef", scale, scale, 0.0); ffi.call(gl, "glRotatef", flash * 60.0, 0.0, 0.0, 1.0); 
+        ffi.call(gl, "glBegin", 6); ffi.call(gl, "glColor3f", 1.0, 1.0, 0.8); ffi.call(gl, "glVertex3f", 0, 0, 0); ffi.call(gl, "glColor3f", 1.0, 0.4, 0.0);
+        var i=0; while(i<=8) { var r = 1.0; if ((i - (i/2)*2) == 0) { r = 0.4; } var a = i * 0.785; ffi.call(gl, "glVertex3f", math.cos(a)*r, math.sin(a)*r, 0); i=i+1; }
+        ffi.call(gl, "glEnd"); ffi.call(gl, "glPopMatrix"); ffi.call(gl, "glBlendFunc", 770, 771); 
+    }
+}
+
+func draw_ak47() {
+    ffi.call(gl, "glTranslatef", 0.35, -0.3, -0.7 + recoil_pos); 
+    ffi.call(gl, "glRotatef", recoil_rot * 1.5, 1.0, 0.0, 0.0); 
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.15, -0.3, 0.4); ffi.call(gl, "glRotatef", -15.0, 0.0, 1.0, 0.0); ffi.call(gl, "glRotatef", -15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.15, 0.25, 0.08, 0.08, 0.3); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.04, -0.15, 0.12); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.8, 0.6, 0.5, 0.03, 0.08, 0.08); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.15, 0.02); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.8, 0.6, 0.5, 0.045, 0.06, 0.02); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.04, -0.07, -0.02); draw_box_gradient(0.8, 0.6, 0.5, 0.01, 0.01, 0.04); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.05, 0.0); draw_box_gradient(0.15, 0.15, 0.15, 0.03, 0.04, 0.18); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.0, 0.0); draw_box_gradient(0.1, 0.1, 0.1, 0.025, 0.015, 0.17); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.16, 0.1); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.35, 0.18, 0.08, 0.028, 0.08, 0.04); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.08, 0.35); ffi.call(gl, "glRotatef", -5.0, 1.0, 0.0, 0.0); draw_box_gradient(0.4, 0.2, 0.1, 0.028, 0.05, 0.15); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.15, -0.05); ffi.call(gl, "glRotatef", 5.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.1, 0.1, 0.025, 0.06, 0.05); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.26, -0.07); ffi.call(gl, "glRotatef", 15.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.1, 0.1, 0.025, 0.06, 0.05); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.36, -0.11); ffi.call(gl, "glRotatef", 25.0, 1.0, 0.0, 0.0); draw_box_gradient(0.1, 0.1, 0.1, 0.025, 0.06, 0.05); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.05, -0.28); draw_box_gradient(0.35, 0.18, 0.08, 0.035, 0.035, 0.1); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.0, -0.28); draw_box_gradient(0.3, 0.15, 0.05, 0.03, 0.015, 0.09); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.02, -0.5); draw_box_gradient(0.15, 0.15, 0.15, 0.015, 0.015, 0.25); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, 0.01, -0.7); draw_box_gradient(0.1, 0.1, 0.1, 0.01, 0.03, 0.02); ffi.call(gl, "glPopMatrix");
+    if (flash > 0) {
+        ffi.call(gl, "glBlendFunc", 770, 1); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", 0.0, -0.02, -0.85); 
+        var scale = 0.4 + (flash * 0.15); ffi.call(gl, "glScalef", scale, scale, 0.0); ffi.call(gl, "glRotatef", flash * 70.0, 0.0, 0.0, 1.0); 
+        ffi.call(gl, "glBegin", 6); ffi.call(gl, "glColor3f", 1.0, 1.0, 0.8); ffi.call(gl, "glVertex3f", 0, 0, 0); 
+        ffi.call(gl, "glColor3f", 1.0, 0.3, 0.0); var i=0; while(i<=8) { var r = 1.0; if ((i - (i/2)*2) == 0) { r = 0.5; } var a = i * 0.785; ffi.call(gl, "glVertex3f", math.cos(a)*r, math.sin(a)*r, 0); i=i+1; }
+        ffi.call(gl, "glEnd"); ffi.call(gl, "glPopMatrix"); ffi.call(gl, "glBlendFunc", 770, 771); 
+    }
+}
+
+func draw_fps_hands() {
+    ffi.call(gl, "glDisable", 3553); ffi.call(gl, "glPushMatrix");
+    if (current_weapon == 0) { draw_deagle(); } else { draw_ak47(); }
+    ffi.call(gl, "glPopMatrix"); ffi.call(gl, "glEnable", 3553); ffi.call(gl, "glColor3f", 1, 1, 1);
+}
+
+func draw_crosshair() {
+    ffi.call(gl, "glDisable", 3553); ffi.call(gl, "glLoadIdentity"); ffi.call(gl, "glTranslatef", 0.0, 0.0, -1.0); ffi.call(gl, "glBegin", 1); 
+    ffi.call(gl, "glColor3f", 0.0, 1.0, 0.0); var s = 0.03; var g = 0.005;
+    ffi.call(gl, "glVertex3f", -s, 0, 0); ffi.call(gl, "glVertex3f", -g, 0, 0); ffi.call(gl, "glVertex3f", s, 0, 0); ffi.call(gl, "glVertex3f", g, 0, 0);
+    ffi.call(gl, "glVertex3f", 0, s, 0); ffi.call(gl, "glVertex3f", 0, g, 0); ffi.call(gl, "glVertex3f", 0, -s, 0); ffi.call(gl, "glVertex3f", 0, -g, 0);
+    ffi.call(gl, "glEnd"); ffi.call(gl, "glEnable", 3553);
+}
+
+func draw_sky_gradient() {
+    ffi.call(gl, "glDisable", 3553); var s = 100.0; ffi.call(gl, "glBegin", 7);
+    var tr = 0.2; var tg = 0.5; var tb = 0.9; var br = 0.85; var bg = 0.75; var bb = 0.55; 
+    ffi.call(gl, "glColor3f", tr, tg, tb); ffi.call(gl, "glVertex3f", -s, 50, -s); ffi.call(gl, "glVertex3f", s, 50, -s);
+    ffi.call(gl, "glColor3f", br, bg, bb); ffi.call(gl, "glVertex3f", s, -20, -s); ffi.call(gl, "glVertex3f", -s, -20, -s);
+    ffi.call(gl, "glColor3f", tr, tg, tb); ffi.call(gl, "glVertex3f", s, 50, s); ffi.call(gl, "glVertex3f", -s, 50, s);
+    ffi.call(gl, "glColor3f", br, bg, bb); ffi.call(gl, "glVertex3f", -s, -20, s); ffi.call(gl, "glVertex3f", s, -20, s);
+    ffi.call(gl, "glColor3f", tr, tg, tb); ffi.call(gl, "glVertex3f", -s, 50, s); ffi.call(gl, "glVertex3f", -s, 50, -s);
+    ffi.call(gl, "glColor3f", br, bg, bb); ffi.call(gl, "glVertex3f", -s, -20, -s); ffi.call(gl, "glVertex3f", -s, -20, s);
+    ffi.call(gl, "glColor3f", tr, tg, tb); ffi.call(gl, "glVertex3f", s, 50, -s); ffi.call(gl, "glVertex3f", s, 50, s);
+    ffi.call(gl, "glColor3f", br, bg, bb); ffi.call(gl, "glVertex3f", s, -20, s); ffi.call(gl, "glVertex3f", s, -20, -s);
+    ffi.call(gl, "glColor3f", tr, tg, tb); ffi.call(gl, "glVertex3f", -s, 50, s); ffi.call(gl, "glVertex3f", s, 50, s);
+    ffi.call(gl, "glVertex3f", s, 50, -s); ffi.call(gl, "glVertex3f", -s, 50, -s);
+    ffi.call(gl, "glEnd"); ffi.call(gl, "glEnable", 3553);
+}
+
+func draw_block_textured(x, y, z, w, h, d, tex) {
+    ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glTranslatef", x, y + h, z); ffi.call(gl, "glScalef", w, h, d);
+    ffi.call(gl, "glBindTexture", 3553, tex); ffi.call(gl, "glBegin", 7); ffi.call(gl, "glColor3f", 0.75, 0.75, 0.75); 
+    ffi.call(gl, "glTexCoord2f", 0, h); ffi.call(gl, "glVertex3f", -1, 1, 1); ffi.call(gl, "glTexCoord2f", w, h); ffi.call(gl, "glVertex3f", 1, 1, 1);
+    ffi.call(gl, "glTexCoord2f", w, 0); ffi.call(gl, "glVertex3f", 1, -1, 1); ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f", -1, -1, 1);
+    ffi.call(gl, "glTexCoord2f", 0, h); ffi.call(gl, "glVertex3f", 1, 1, -1); ffi.call(gl, "glTexCoord2f", w, h); ffi.call(gl, "glVertex3f", -1, 1, -1);
+    ffi.call(gl, "glTexCoord2f", w, 0); ffi.call(gl, "glVertex3f", -1, -1, -1); ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f", 1, -1, -1);
+    ffi.call(gl, "glTexCoord2f", 0, h); ffi.call(gl, "glVertex3f", -1, 1, -1); ffi.call(gl, "glTexCoord2f", d, h); ffi.call(gl, "glVertex3f", -1, 1, 1);
+    ffi.call(gl, "glTexCoord2f", d, 0); ffi.call(gl, "glVertex3f", -1, -1, 1); ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f", -1, -1, -1);
+    ffi.call(gl, "glTexCoord2f", 0, h); ffi.call(gl, "glVertex3f", 1, 1, 1); ffi.call(gl, "glTexCoord2f", d, h); ffi.call(gl, "glVertex3f", 1, 1, -1);
+    ffi.call(gl, "glTexCoord2f", d, 0); ffi.call(gl, "glVertex3f", 1, -1, -1); ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f", 1, -1, 1);
+    ffi.call(gl, "glTexCoord2f", 0, d); ffi.call(gl, "glVertex3f", -1, 1, 1); ffi.call(gl, "glTexCoord2f", w, d); ffi.call(gl, "glVertex3f", 1, 1, 1);
+    ffi.call(gl, "glTexCoord2f", w, 0); ffi.call(gl, "glVertex3f", 1, 1, -1); ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f", -1, 1, -1);
+    ffi.call(gl, "glEnd"); ffi.call(gl, "glPopMatrix");
+}
+
+func draw_map(tex) {
+    var i = 0; while(i < len(buildings)) { var b = buildings[i]; draw_block_textured(b[0], 0.0, b[1], b[2], b[3], b[4], tex); i = i + 1; }
+}
+
+func draw_hud() {
+    ffi.call(gl, "glMatrixMode", 5889); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glLoadIdentity"); ffi.call(gl, "glOrtho", 0.0, screen_w, screen_h, 0.0, -1.0, 1.0);
+    ffi.call(gl, "glMatrixMode", 5888); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glLoadIdentity"); ffi.call(gl, "glDisable", 2929); ffi.call(gl, "glDisable", 3553); 
+    if (font_medium != 0) {
+        var hud_text = "HP: " + str(player_hp) + "   |   WAVE: " + str(wave) + "   |   KILLS: " + str(score);
+        var color_to_use = c_white; if (player_hp <= 30) { color_to_use = c_red; } 
+        ffi.call(font_addon, "al_draw_text", font_medium, color_to_use, 30.0, 30.0, 0, hud_text);
+    }
+    if (damage_flash_timer > 0) {
+        ffi.call(gl, "glBlendFunc", 770, 771); ffi.call(gl, "glColor4f", 1.0, 0.0, 0.0, (damage_flash_timer / 15.0) * 0.5); 
+        ffi.call(gl, "glBegin", 7); ffi.call(gl, "glVertex2f", 0.0, 0.0); ffi.call(gl, "glVertex2f", screen_w, 0.0);
+        ffi.call(gl, "glVertex2f", screen_w, screen_h); ffi.call(gl, "glVertex2f", 0.0, screen_h); ffi.call(gl, "glEnd");
+    }
+    ffi.call(gl, "glEnable", 2929); ffi.call(gl, "glMatrixMode", 5889); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glMatrixMode", 5888); ffi.call(gl, "glPopMatrix");
+}
+
+func draw_menu() {
+    ffi.call(gl, "glMatrixMode", 5889); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glLoadIdentity"); ffi.call(gl, "glOrtho", 0.0, screen_w, screen_h, 0.0, -1.0, 1.0);
+    ffi.call(gl, "glMatrixMode", 5888); ffi.call(gl, "glPushMatrix"); ffi.call(gl, "glLoadIdentity"); ffi.call(gl, "glDisable", 2929); ffi.call(gl, "glDisable", 3553); 
+    var bg_alpha = 0.7; if (player_hp <= 0) { bg_alpha = 0.95; } 
+    ffi.call(gl, "glColor4f", 0.0, 0.0, 0.0, bg_alpha); ffi.call(gl, "glBegin", 7); 
+    ffi.call(gl, "glVertex2f", 0.0, 0.0); ffi.call(gl, "glVertex2f", screen_w, 0.0);
+    ffi.call(gl, "glVertex2f", screen_w, screen_h); ffi.call(gl, "glVertex2f", 0.0, screen_h); ffi.call(gl, "glEnd");
+
+    if (font_large != 0) {
+        var title_text = "Zombie Attack"; var title_color = c_white;
+        if (player_hp <= 0) { title_text = "YOU DIED"; title_color = c_red; }
+        ffi.call(font_addon, "al_draw_text", font_large, title_color, screen_w/2, 200.0, 1, title_text);
+        ffi.call(font_addon, "al_draw_text", font_small, c_white, screen_w/2, 320.0, 1, "Made with Dragon by Aavesh");
+
+        var btn1_color = c_white;
+        if (global_mouse_y > 500 and global_mouse_y < 560 and global_mouse_x > screen_w/2 - 200 and global_mouse_x < screen_w/2 + 200) { btn1_color = c_yellow; }
+        var btn1_text = "Start Game"; if (has_started and player_hp > 0) { btn1_text = "Resume Game"; } if (player_hp <= 0) { btn1_text = "Play Again"; }
+        ffi.call(font_addon, "al_draw_text", font_medium, btn1_color, screen_w/2, 500.0, 1, btn1_text);
+
+        var btn2_color = c_white;
+        if (global_mouse_y > 600 and global_mouse_y < 660 and global_mouse_x > screen_w/2 - 200 and global_mouse_x < screen_w/2 + 200) { btn2_color = c_yellow; }
+        ffi.call(font_addon, "al_draw_text", font_medium, btn2_color, screen_w/2, 600.0, 1, "Exit");
+    }
+    ffi.call(gl, "glEnable", 2929); ffi.call(gl, "glMatrixMode", 5889); ffi.call(gl, "glPopMatrix");
+    ffi.call(gl, "glMatrixMode", 5888); ffi.call(gl, "glPopMatrix");
+}
+
+func check_hit_map(px, py, pz, fx, fy, fz, damage) {
+    var hit_dist = 1000.0; var hit_pos = []; var hit_norm = [0, 1, 0]; var hit_type = 0;  var hit_enemy_idx = -1;
+    if (fy < 0.0) { var t = -py / fy; if (t > 0.0) { hit_dist = t; hit_pos = [px + fx*t, 0.01, pz + fz*t]; hit_norm = [0, 1, 0]; hit_type = 1; } }
+
+    var i = 0; while(i < len(buildings)) {
+        var b = buildings[i]; var cx = b[0]; var cz = b[1];  var w = b[2]; var h = b[3]; var d = b[4];
+        var min_x = cx - w; var max_x = cx + w; var min_y = 0.0;    var max_y = h * 2.0;  var min_z = cz - d; var max_z = cz + d;
+        var t1 = (min_x - px) / fx; var t2 = (max_x - px) / fx; var tmin = math.min(t1, t2); var tmax = math.max(t1, t2);
+        var t3 = (min_y - py) / fy; var t4 = (max_y - py) / fy; tmin = math.max(tmin, math.min(t3, t4)); tmax = math.min(tmax, math.max(t3, t4));
+        var t5 = (min_z - pz) / fz; var t6 = (max_z - pz) / fz; tmin = math.max(tmin, math.min(t5, t6)); tmax = math.min(tmax, math.max(t5, t6));
+
+        if (tmax >= tmin and tmin > 0.0 and tmin < hit_dist) {
+            hit_dist = tmin; hit_type = 1;  
+            var hit_x = px + fx * tmin; var hit_y = py + fy * tmin; var hit_z = pz + fz * tmin;
+            var ep = 0.05;
+            if (math.abs(hit_x - min_x) < ep) { hit_norm = [-1, 0, 0]; } else if (math.abs(hit_x - max_x) < ep) { hit_norm = [1, 0, 0]; }
+            else if (math.abs(hit_z - min_z) < ep) { hit_norm = [0, 0, -1]; } else if (math.abs(hit_z - max_z) < ep) { hit_norm = [0, 0, 1]; }
+            else if (math.abs(hit_y - max_y) < ep) { hit_norm = [0, 1, 0]; }
+            hit_pos = [hit_x + hit_norm[0]*0.01, hit_y + hit_norm[1]*0.01, hit_z + hit_norm[2]*0.01];
+        }
+        i = i + 1;
+    }
+
+    var e_idx = 0; while (e_idx < len(enemies)) {
+        var e = enemies[e_idx]; var ew = 0.6; var eh = 1.4; var ed = 0.6; 
+        var min_ex = e[0] - ew; var max_ex = e[0] + ew; var min_ey = 0.0; var max_ey = eh * 2.0;  var min_ez = e[2] - ed; var max_ez = e[2] + ed;
+        var et1 = (min_ex - px) / fx; var et2 = (max_ex - px) / fx; var etmin = math.min(et1, et2); var etmax = math.max(et1, et2);
+        var et3 = (min_ey - py) / fy; var et4 = (max_ey - py) / fy; etmin = math.max(etmin, math.min(et3, et4)); etmax = math.min(etmax, math.max(et3, et4));
+        var et5 = (min_ez - pz) / fz; var et6 = (max_ez - pz) / fz; etmin = math.max(etmin, math.min(et5, et6)); etmax = math.min(etmax, math.max(et5, et6));
+
+        if (etmax >= etmin and etmin > 0.0 and etmin < hit_dist) { hit_dist = etmin; hit_type = 2;  hit_enemy_idx = e_idx; hit_pos = [px + fx * etmin, py + fy * etmin, pz + fz * etmin]; }
+        e_idx = e_idx + 1;
+    }
+
+    if (hit_type == 1) { 
+        decals.push([hit_pos[0], hit_pos[1], hit_pos[2], hit_norm[0], hit_norm[1], hit_norm[2]]);
+        spawn_dust(hit_pos[0], hit_pos[1], hit_pos[2]);
+    } else if (hit_type == 2) { 
+        spawn_blood(hit_pos[0], hit_pos[1], hit_pos[2]); 
+        var hp = enemies[hit_enemy_idx][3]; hp = hp - damage;
+        if (hp <= 0.0) { enemies.remove_at(hit_enemy_idx);  score = score + 1;  if (score > wave * 5) { wave = wave + 1; } } 
+        else { enemies[hit_enemy_idx][3] = hp; }
+    }
+}
+
+var key_buf = mem.alloc(4); 
+var buffer = hashmap();
+var px = 0.0; var py = 2.0; var pz = 20.0; var velocity_y = 0.0; var is_grounded = True; var bob_timer = 0.0; var yaw = -90.0; var pitch = 0.0;
+var fx = 0.0; var fy = 0.0; var fz = -1.0;  var rx = 1.0; var rz = 0.0; 
+var mouse_x = screen_w/2; var mouse_y = screen_h/2; 
+var running = True; var redraw = False; var event_buf = mem.alloc(128); var event_ptr = mem.addr(event_buf);
+
+func update_cam() {
+    var ry = to_rad(yaw); var rp = to_rad(pitch);
+    fx = math.cos(ry) * math.cos(rp); fy = math.sin(rp); fz = math.sin(ry) * math.cos(rp);
+    rx = -math.sin(ry);  rz = math.cos(ry); 
+}
+update_cam();
+
+while (running) {
+    ffi.call(al, "al_wait_for_event", queue, event_ptr);
+    var has_event = True;
+    while (has_event) {
+        var type = mem.read_int(event_buf, 0);
+        if (type == 30) { 
+            redraw = True;
+            if (game_state == 1) { 
+                if (recoil_pos < 0.0) { recoil_pos = recoil_pos * 0.8; } 
+                if (recoil_rot > 0.0) { recoil_rot = recoil_rot * 0.8; } 
+                if (flash > 0) { flash = flash - 1.0; }
+                if (damage_flash_timer > 0) { damage_flash_timer = damage_flash_timer - 1; }
+                anim_time = anim_time + 1.0;
+
+                var ei = 0; while(ei < len(enemies)) {
+                    var e = enemies[ei];
+                    var edx = px - e[0]; var edz = pz - e[2]; var edist = math.sqrt(edx*edx + edz*edz);
+                    
+                    if (edist > 1.5) { 
+                        var z_speed = 0.035 + (wave * 0.005);
+                        e[0] = e[0] + (edx / edist) * z_speed; 
+                        e[2] = e[2] + (edz / edist) * z_speed;
+                    } else { 
+                        player_hp = player_hp - 1; damage_flash_timer = 10;
+                        if (player_hp <= 0) {
+                            game_state = 0;  ffi.call(al, "al_ungrab_mouse");  ffi.call(al, "al_show_mouse_cursor", display);
+                        }
+                    }
+                    ei = ei + 1;
+                }
+                
+                var max_zombies = (wave * 2) + 1;
+                if (len(enemies) < max_zombies) {
+                    var spawn_x = (math.random() - 0.5) * 40.0; var spawn_z = (math.random() - 0.5) * 40.0;
+                    if (math.abs(spawn_x - px) > 10.0 and math.abs(spawn_z - pz) > 10.0) { enemies.push([spawn_x, 0.0, spawn_z, 100.0]); }
+                }
+
+                if (ak_cooldown > 0) { ak_cooldown = ak_cooldown - 1; }
+                if (current_weapon == 1 and mouse1_held and ak_cooldown == 0) {
+                    recoil_pos = -0.15; recoil_rot = 5.0; flash = 2.0;
+                    check_hit_map(px, py, pz, fx, fy, fz, 35.0);  ak_cooldown = 6; 
+                }
+            }
+        }
+        else if (type == 10) { 
+            var k = mem.read_int(event_buf, 32);
+            if (game_state == 1) {
+                if (k == KEY_W) { mem.write_byte(key_buf, 0, 1); } if (k == KEY_S) { mem.write_byte(key_buf, 1, 1); }
+                if (k == KEY_A) { mem.write_byte(key_buf, 2, 1); } if (k == KEY_D) { mem.write_byte(key_buf, 3, 1); }
+                if (k == KEY_ESC) {  game_state = 0;  ffi.call(al, "al_ungrab_mouse");  ffi.call(al, "al_show_mouse_cursor", display);  }
+                if (k == 75) {  if (is_grounded) { velocity_y = 0.3; is_grounded = False; } }
+            }
+        }
+        else if (type == 12) { 
+            var k = mem.read_int(event_buf, 32);
+            if (k == KEY_W) { mem.write_byte(key_buf, 0, 0); } if (k == KEY_S) { mem.write_byte(key_buf, 1, 0); }
+            if (k == KEY_A) { mem.write_byte(key_buf, 2, 0); } if (k == KEY_D) { mem.write_byte(key_buf, 3, 0); }
+        }
+        else if (type == 20) { 
+            if (game_state == 1) {
+                var dx = fix_int(mem.read_int(event_buf, 48));  var dy = fix_int(mem.read_int(event_buf, 52));
+                if (math.abs(dx) < 200) {
+                    yaw = yaw + (dx * 0.1); pitch = pitch - (dy * 0.1);
+                    if (pitch > 89.0) { pitch = 89.0; } if (pitch < -89.0) { pitch = -89.0; } update_cam();
+                }
+                mouse_x = mouse_x + dx;
+            } else { global_mouse_x = mem.read_int(event_buf, 32);  global_mouse_y = mem.read_int(event_buf, 36);  }
+        }
+        else if (type == 21) { 
+            var btn = mem.read_int(event_buf, 64);
+            if (game_state == 1) {
+                if (btn == MOUSE_1) {
+                    mouse1_held = True;
+                    if (current_weapon == 0) {  recoil_pos = -0.2; recoil_rot = 10.0; flash = 3.0; check_hit_map(px, py, pz, fx, fy, fz, 50.0);  }
+                } 
+                else if (btn == MOUSE_2) {  current_weapon = 1 - current_weapon;  recoil_pos = 0.0; recoil_rot = 0.0; flash = 0.0;  }
+            } else {
+                if (btn == MOUSE_1) {
+                    if (global_mouse_y > 500 and global_mouse_y < 560 and global_mouse_x > screen_w/2 - 200 and global_mouse_x < screen_w/2 + 200) {
+                        
+                        if (player_hp <= 0) {
+                            player_hp = 100; score = 0; wave = 1; enemies = list(); px = 0.0; pz = 20.0; 
+                        }
+                        
+                        game_state = 1; has_started = True;
+                        ffi.call(al, "al_grab_mouse", display); ffi.call(al, "al_hide_mouse_cursor", display);
+                        ffi.call(al, "al_set_mouse_xy", display, int(screen_w / 2), int(screen_h / 2)); mouse_x = screen_w / 2;
+                    }
+                    else if (global_mouse_y > 600 and global_mouse_y < 660 and global_mouse_x > screen_w/2 - 200 and global_mouse_x < screen_w/2 + 200) { running = False; }
+                }
+            }
+        }
+        else if (type == 22) {  var btn = mem.read_int(event_buf, 64); if (btn == MOUSE_1) { mouse1_held = False; } }
+        else if (type == 42) { running = False; }
+        has_event = ffi.call(al, "al_get_next_event", queue, event_ptr);
+    }
+
+    if (redraw) {
+        redraw = False;
+        
+        if (game_state == 1) {
+            var speed = 0.45;  var new_px = px; var new_pz = pz;
+            
+            if (mem.read_byte(key_buf, 0) == 1.0) { new_px = new_px + fx * speed; new_pz = new_pz + fz * speed; }
+            if (mem.read_byte(key_buf, 1) == 1.0) { new_px = new_px - fx * speed; new_pz = new_pz - fz * speed; }
+            if (mem.read_byte(key_buf, 2) == 1.0) { new_px = new_px - rx * speed; new_pz = new_pz - rz * speed; }
+            if (mem.read_byte(key_buf, 3) == 1.0) { new_px = new_px + rx * speed; new_pz = new_pz + rz * speed; }
+
+            var can_move = True; var i = 0;
+            while(i < len(buildings)) {
+                var b = buildings[i]; var bx = b[0]; var bz = b[1]; var bw = b[2]; var bd = b[4];
+                if (new_px > (bx - bw - 0.5) and new_px < (bx + bw + 0.5)) { if (new_pz > (bz - bd - 0.5) and new_pz < (bz + bd + 0.5)) { can_move = False; } }
+                i = i + 1;
+            }
+            if (can_move) { px = new_px; pz = new_pz; }
+
+            if (mouse_x < 100 or mouse_x > screen_w - 100) {
+                ffi.call(al, "al_set_mouse_xy", display, int(screen_w / 2), int(screen_h / 2)); mouse_x = screen_w / 2;
+            }
+        }
+
+        ffi.call(gl, "glEnable", 2929); ffi.call(gl, "glClear", 16640);
+        ffi.call(gl, "glMatrixMode", 5889); ffi.call(gl, "glLoadIdentity");
+        ffi.call(glu, "gluPerspective", 65.0, screen_w / screen_h, 0.1, 300.0);
+        ffi.call(gl, "glMatrixMode", 5888); ffi.call(gl, "glLoadIdentity");
+
+        py = py + velocity_y; velocity_y = velocity_y - 0.02; 
+        if (py <= 2.0) {  py = 2.0; velocity_y = 0.0; is_grounded = True; }
+
+        if (is_grounded and (mem.read_byte(key_buf, 0) == 1.0 or mem.read_byte(key_buf, 1) == 1.0 or mem.read_byte(key_buf, 2) == 1.0 or mem.read_byte(key_buf, 3) == 1.0)) {
+            bob_timer = bob_timer + 0.2; py = py + (math.sin(bob_timer) * 0.05);
+        } else { bob_timer = 0.0;  }
+
+        ffi.call(glu, "gluLookAt", px, py, pz, px+fx, py+fy, pz+fz, 0.0, 1.0, 0.0);
+
+        draw_sky_gradient();
+        
+        ffi.call(gl, "glColor3f", 0.9, 0.8, 0.6); 
+        if (tex_floor != 0) { ffi.call(gl, "glBindTexture", 3553, tex_floor); }
+        ffi.call(gl, "glBegin", 7);
+        ffi.call(gl, "glTexCoord2f", 0, 0); ffi.call(gl, "glVertex3f",-80,0,-80);
+        ffi.call(gl, "glTexCoord2f", 40, 0); ffi.call(gl, "glVertex3f", 80,0,-80);
+        ffi.call(gl, "glTexCoord2f", 40, 40); ffi.call(gl, "glVertex3f", 80,0, 80);
+        ffi.call(gl, "glTexCoord2f", 0, 40); ffi.call(gl, "glVertex3f",-80,0, 80);
+        ffi.call(gl, "glEnd");
+
+        draw_map(tex_wall);
+        ffi.call(gl, "glDisable", 3553);
+        
+        var e_i = 0; while(e_i < len(enemies)) {
+            var e = enemies[e_i];
+            draw_enemy(e[0], e[1], e[2], px, pz, anim_time + (e[0]*13.0));
+            e_i = e_i + 1;
+        }
+
+        var j = 0; while(j < len(decals)) {
+            var d = decals[j];  draw_round_hole(d[0], d[1], d[2], d[3], d[4], d[5]); j = j + 1;
+        }
+        
+        draw_and_update_particles();
+
+        ffi.call(gl, "glDisable", 3553); ffi.call(gl, "glEnable", 3553);
+        ffi.call(gl, "glClear", 256); ffi.call(gl, "glLoadIdentity");
+        
+        if (game_state == 1) { draw_fps_hands(); draw_crosshair();  draw_hud(); } 
+        else { draw_menu(); }
+
+        ffi.call(al, "al_flip_display");
+    }
+}
